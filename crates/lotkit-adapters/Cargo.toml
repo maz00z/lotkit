@@ -1,0 +1,16 @@
+[package]
+name = "lotkit-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Plain-text, CSV, broker, AMMA, and Beancount/hledger adapters for lotkit"
+
+[dependencies]
+blake3.workspace = true
+chrono.workspace = true
+csv.workspace = true
+lotkit-core = { path = "../lotkit-core" }
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
