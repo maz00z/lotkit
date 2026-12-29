@@ -16,6 +16,8 @@ const state = {
   sourceLabel: "",
   carryForwardLoss: "0",
   redact: false,
+  selectedRawSymbol: "",
+  symbolMap: new Map(),
   lastReplay: null,
   lastWhatIf: null,
   activeTab: "whatif",
@@ -124,17 +126,47 @@ function renderReplay(data) {
     `${data.event_count} events · ${s.open_parcels.length} open lots · ${fyCount} financial years · ${ccy} · #${data.blake3_digest.slice(0, 8)}`;
 
   const sel = el("wi-symbol");
-  const prevSym = sel.value;
+  const prevRaw = state.selectedRawSymbol;
   sel.innerHTML = "";
   const symbols = data.symbols || [];
-  for (const sym of symbols) {
+  const rawSymbols = state.redact
+    ? (JSON.parse(
+        replay_ledger(state.eventsText, state.format, state.fxJson, state.ammaCsv, "fifo", state.carryForwardLoss || "0", false),
+      ).symbols || [])
+    : symbols;
+  state.symbolMap = new Map();
+  const pairs = [];
+  if (state.redact && data.state?.open_parcels?.length) {
+    const rawState = JSON.parse(
+      replay_ledger(state.eventsText, state.format, state.fxJson, state.ammaCsv, "fifo", state.carryForwardLoss || "0", false),
+    ).state;
+    const seen = new Set();
+    for (let i = 0; i < data.state.open_parcels.length; i += 1) {
+      const disp = data.state.open_parcels[i].symbol;
+      const raw = rawState.open_parcels[i]?.symbol;
+      if (raw && !seen.has(disp)) {
+        seen.add(disp);
+        state.symbolMap.set(disp, raw);
+        pairs.push({ raw, display: disp });
+      }
+    }
+  } else {
+    for (const sym of rawSymbols) {
+      state.symbolMap.set(sym, sym);
+      pairs.push({ raw: sym, display: sym });
+    }
+  }
+  for (const pair of pairs) {
     const opt = document.createElement("option");
-    opt.value = sym;
-    opt.textContent = sym;
+    opt.value = pair.raw;
+    opt.textContent = pair.display;
     sel.appendChild(opt);
   }
-  if (prevSym && symbols.includes(prevSym)) {
-    sel.value = prevSym;
+  if (prevRaw && pairs.some((p) => p.raw === prevRaw)) {
+    sel.value = prevRaw;
+  } else if (pairs.length > 0) {
+    state.selectedRawSymbol = pairs[0].raw;
+    sel.value = pairs[0].raw;
   }
 
   const pBody = el("parcels-tbody");
@@ -249,16 +281,8 @@ function renderReplay(data) {
 function runWhatIf(overrideSymbol) {
   if (!state.ready || !state.eventsText.trim()) return;
   clearError();
-  let symbol = overrideSymbol || el("wi-symbol").value;
-  if (state.redact && !overrideSymbol && state.lastReplay) {
-    const rawReplay = JSON.parse(
-      replay_ledger(state.eventsText, state.format, state.fxJson, state.ammaCsv, "fifo", "0", false),
-    );
-    const idx = state.lastReplay.symbols.indexOf(symbol);
-    if (idx >= 0 && rawReplay.symbols[idx]) {
-      symbol = rawReplay.symbols[idx];
-    }
-  }
+  const symbol = overrideSymbol || el("wi-symbol").value || state.selectedRawSymbol;
+  state.selectedRawSymbol = symbol;
   const date = el("wi-date").value;
   const price = el("wi-price").value;
   const units = el("wi-units").value;
@@ -367,6 +391,7 @@ function loadSample(bundleJson) {
   state.sourceLabel = `Sample: ${b.label}`;
   el("amma-label").textContent = "+ AMMA CSV";
   el("fx-label").textContent = b.fx_json ? "FX: built-in AUD/USD" : "+ FX JSON";
+  state.selectedRawSymbol = b.default_symbol;
   runReplay();
   el("wi-symbol").value = b.default_symbol;
   el("wi-date").value = b.default_date;
@@ -483,6 +508,10 @@ async function boot() {
   el("whatif-form").addEventListener("submit", (e) => {
     e.preventDefault();
     runWhatIf();
+  });
+
+  el("wi-symbol").addEventListener("change", (e) => {
+    state.selectedRawSymbol = e.target.value;
   });
 
   el("btn-recalc-tax").addEventListener("click", () => {
