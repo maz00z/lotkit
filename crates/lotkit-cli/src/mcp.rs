@@ -1,6 +1,6 @@
 use crate::{
     CliError, InputFormat, ParcelMethodArg, ReplayParams, build_tax_report_json,
-    build_verify_report, execute_what_if, load_and_replay,
+    build_verify_report, execute_what_if, load_and_replay, redact::Redactor,
 };
 use chrono::NaiveDate;
 use lotkit_core::types::{ParcelMethod, WhatIfSellRequest};
@@ -138,7 +138,8 @@ fn tools_list_payload() -> Value {
                         "amma_path": { "type": "string", "description": "Optional path to annual AMMA cost-base adjustments CSV." },
                         "format": { "type": "string", "enum": ["auto", "jsonl", "csv", "portfolio-md", "stake"], "description": "Input file format (default: auto)." },
                         "config_md": { "type": "string", "description": "Path to config Markdown containing ## FX table (for portfolio-md)." },
-                        "method": { "type": "string", "enum": ["fifo", "lifo", "hifo", "min-cgt"], "description": "Default parcel disposal method (default: fifo)." }
+                        "method": { "type": "string", "enum": ["fifo", "lifo", "hifo", "min-cgt"], "description": "Default parcel disposal method (default: fifo)." },
+                        "redact": { "type": "boolean", "description": "Anonymize tickers, platforms, and parcel IDs before returning (default: false)." }
                     },
                     "required": ["events_path"],
                     "additionalProperties": false
@@ -157,7 +158,8 @@ fn tools_list_payload() -> Value {
                         "amma_path": { "type": "string", "description": "Optional path to annual AMMA cost-base adjustments CSV." },
                         "format": { "type": "string", "enum": ["auto", "jsonl", "csv", "portfolio-md", "stake"], "description": "Input file format (default: auto)." },
                         "config_md": { "type": "string", "description": "Path to config Markdown containing ## FX table (for portfolio-md)." },
-                        "method": { "type": "string", "enum": ["fifo", "lifo", "hifo", "min-cgt"], "description": "Default parcel disposal method (default: fifo)." }
+                        "method": { "type": "string", "enum": ["fifo", "lifo", "hifo", "min-cgt"], "description": "Default parcel disposal method (default: fifo)." },
+                        "redact": { "type": "boolean", "description": "Anonymize tickers, platforms, and parcel IDs before returning (default: false)." }
                     },
                     "required": ["events_path"],
                     "additionalProperties": false
@@ -180,7 +182,8 @@ fn tools_list_payload() -> Value {
                         "fx_path": { "type": "string", "description": "Optional path to FX rates JSON file." },
                         "amma_path": { "type": "string", "description": "Optional path to annual AMMA cost-base adjustments CSV." },
                         "format": { "type": "string", "enum": ["auto", "jsonl", "csv", "portfolio-md", "stake"], "description": "Input file format (default: auto)." },
-                        "config_md": { "type": "string", "description": "Path to config Markdown containing ## FX table (for portfolio-md)." }
+                        "config_md": { "type": "string", "description": "Path to config Markdown containing ## FX table (for portfolio-md)." },
+                        "redact": { "type": "boolean", "description": "Anonymize tickers and parcel IDs before returning (default: false)." }
                     },
                     "required": ["events_path", "symbol", "date", "price"],
                     "additionalProperties": false
@@ -357,23 +360,48 @@ fn parse_replay_params(
     })
 }
 
+fn opt_bool(args: &Value, key: &str) -> Result<bool, CliError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(CliError::InvalidInput(format!(
+            "argument '{key}' must be a boolean"
+        ))),
+    }
+}
+
 fn call_status(args: &Value) -> Result<Value, CliError> {
     let params = parse_replay_params(args, Decimal::ZERO)?;
+    let redact = opt_bool(args, "redact")?;
     let replayed = load_and_replay(&params)?;
-    Ok(serde_json::to_value(&replayed.state)?)
+    let state = if redact {
+        let mut r = Redactor::new();
+        r.redact_state(&replayed.state)
+    } else {
+        replayed.state
+    };
+    Ok(serde_json::to_value(&state)?)
 }
 
 fn call_tax_report(args: &Value) -> Result<Value, CliError> {
     let carry_forward_loss = opt_decimal(args, "carry_forward_loss")?.unwrap_or(Decimal::ZERO);
     let fy = opt_str(args, "fy")?;
+    let redact = opt_bool(args, "redact")?;
     let params = parse_replay_params(args, carry_forward_loss)?;
     let replayed = load_and_replay(&params)?;
-    let report = build_tax_report_json(&replayed.state, fy);
+    let state = if redact {
+        let mut r = Redactor::new();
+        r.redact_state(&replayed.state)
+    } else {
+        replayed.state
+    };
+    let report = build_tax_report_json(&state, fy);
     Ok(serde_json::to_value(&report)?)
 }
 
 fn call_what_if_sell(args: &Value) -> Result<Value, CliError> {
     let params = parse_replay_params(args, Decimal::ZERO)?;
+    let redact = opt_bool(args, "redact")?;
     let symbol = req_str(args, "symbol")?.to_string();
     let date_raw = req_str(args, "date")?;
     let sell_date = NaiveDate::parse_from_str(date_raw, "%Y-%m-%d").map_err(|e| {
@@ -398,6 +426,12 @@ fn call_what_if_sell(args: &Value) -> Result<Value, CliError> {
         marginal_tax_rate,
     };
     let cmp = execute_what_if(&params, &req)?;
+    let cmp = if redact {
+        let mut r = Redactor::new();
+        r.redact_what_if(&cmp)
+    } else {
+        cmp
+    };
     Ok(serde_json::to_value(&cmp)?)
 }
 

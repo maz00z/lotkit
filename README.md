@@ -1,6 +1,8 @@
 # lotkit
 
-**Deterministic open-source cost-base, AMIT/RoC, corporate-action, and tax-optimal parcel engine (Rust CLI + stdio MCP server).**
+**100% offline, zero-lock-in, deterministic open-source cost-base, AMIT/RoC, corporate-action, and tax-optimal parcel engine (single-binary Rust CLI + optional stdio MCP server).**
+
+> **Privacy-first & no AI required:** `lotkit` runs completely locally with zero network calls and zero telemetry. Want to pair it with a local LLM (Ollama / MLX) or cloud AI agent? Use the built-in `lotkit mcp` server—and pass `--redact` (or `"redact": true` in MCP) to deterministically alias tickers, brokers, and parcel IDs (`ASSET_01`, `PLATFORM_01`, `LOT_001`) before any output leaves your machine.
 
 ## Why `lotkit`?
 
@@ -21,10 +23,20 @@ On top of those mutations, `lotkit` enforces **ATO capital-loss ordering** (appl
 
 ## Quickstart
 
-### Build
+### Install / Build
+
+Download a prebuilt single binary for **Linux, macOS (Apple Silicon), or Windows** from [GitHub Releases](https://github.com/maz00z/lotkit/releases), or build from source:
 
 ```bash
 cargo build --release
+```
+
+### Privacy-Safe Redacted Output (`--redact`)
+
+```bash
+lotkit status --events examples/au_etf_amit_5yr.jsonl --redact
+lotkit what-if --events examples/stake_usd_min_cgt.jsonl --fx examples/fx_aud.json \
+  --symbol NVDA --date 2026-04-15 --price 260 --units 50 --fee 10 --marginal-rate 0.37 --redact
 ```
 
 ### 1. Five-Year AU ETF Ledger (DRP + AMIT + E10 + Partial Sell)

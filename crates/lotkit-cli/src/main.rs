@@ -4,6 +4,7 @@
 )]
 
 mod mcp;
+mod redact;
 
 use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -151,6 +152,9 @@ enum Commands {
     Status {
         #[command(flatten)]
         source: CommonSourceArgs,
+        /// Anonymize tickers, platforms, and parcel IDs before output (safe for cloud AI).
+        #[arg(long)]
+        redact: bool,
         /// Output machine-readable JSON instead of Markdown.
         #[arg(long)]
         json: bool,
@@ -165,6 +169,9 @@ enum Commands {
         /// Prior-year carry-forward capital loss in base currency.
         #[arg(long = "carry-forward-loss", default_value = "0")]
         carry_forward_loss: Decimal,
+        /// Anonymize tickers, platforms, and parcel IDs before output (safe for cloud AI).
+        #[arg(long)]
+        redact: bool,
         /// Output machine-readable JSON instead of Markdown.
         #[arg(long)]
         json: bool,
@@ -207,6 +214,9 @@ enum Commands {
         /// Path to config Markdown file containing the ## FX table (used with portfolio-md).
         #[arg(long = "config-md")]
         config_md: Option<PathBuf>,
+        /// Anonymize tickers and parcel IDs before output (safe for cloud AI).
+        #[arg(long)]
+        redact: bool,
         /// Output machine-readable JSON instead of Markdown.
         #[arg(long)]
         json: bool,
@@ -525,31 +535,45 @@ fn params_from_common(source: &CommonSourceArgs, carry_forward_loss: Decimal) ->
 
 fn run_cli(cli: Cli) -> Result<(), CliError> {
     match cli.command {
-        Commands::Status { source, json } => {
+        Commands::Status {
+            source,
+            redact,
+            json,
+        } => {
             let params = params_from_common(&source, Decimal::ZERO);
             let replayed = load_and_replay(&params)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&replayed.state)?);
+            let state = if redact {
+                let mut r = redact::Redactor::new();
+                r.redact_state(&replayed.state)
             } else {
-                print!("{}", render_status_markdown(&replayed.state));
+                replayed.state
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&state)?);
+            } else {
+                print!("{}", render_status_markdown(&state));
             }
         }
         Commands::TaxReport {
             source,
             fy,
             carry_forward_loss,
+            redact,
             json,
         } => {
             let params = params_from_common(&source, carry_forward_loss);
             let replayed = load_and_replay(&params)?;
+            let state = if redact {
+                let mut r = redact::Redactor::new();
+                r.redact_state(&replayed.state)
+            } else {
+                replayed.state
+            };
             if json {
-                let report = build_tax_report_json(&replayed.state, fy.as_deref());
+                let report = build_tax_report_json(&state, fy.as_deref());
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                print!(
-                    "{}",
-                    render_tax_report_markdown(&replayed.state, fy.as_deref())
-                );
+                print!("{}", render_tax_report_markdown(&state, fy.as_deref()));
             }
         }
         Commands::WhatIf {
@@ -565,6 +589,7 @@ fn run_cli(cli: Cli) -> Result<(), CliError> {
             amma,
             format,
             config_md,
+            redact,
             json,
         } => {
             let params = ReplayParams {
@@ -586,6 +611,12 @@ fn run_cli(cli: Cli) -> Result<(), CliError> {
                 marginal_tax_rate: marginal_rate,
             };
             let cmp = execute_what_if(&params, &req)?;
+            let cmp = if redact {
+                let mut r = redact::Redactor::new();
+                r.redact_what_if(&cmp)
+            } else {
+                cmp
+            };
             if json {
                 println!("{}", serde_json::to_string_pretty(&cmp)?);
             } else {
