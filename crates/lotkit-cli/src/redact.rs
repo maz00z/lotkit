@@ -96,7 +96,7 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use lotkit_core::types::{EngineConfig, FxTable, InvestmentEvent, Money};
-    use rust_decimal_macros::dec;
+    use rust_decimal::Decimal;
 
     #[test]
     fn redacts_symbols_platforms_and_parcel_ids_while_preserving_math() {
@@ -105,9 +105,9 @@ mod tests {
             date: NaiveDate::from_ymd_opt(2025, 1, 10).expect("valid date"),
             symbol: "SPUS".to_string(),
             platform: "Stake Wall St".to_string(),
-            units: dec!(10),
-            unit_price: Money::aud(dec!(50)),
-            fee: Money::aud(dec!(3)),
+            units: Decimal::from(10),
+            unit_price: Money::aud(Decimal::from(50)),
+            fee: Money::aud(Decimal::from(3)),
             notes: "personal note".to_string(),
         }];
         let state = lotkit_core::replay(&events, &FxTable::aud_default(), &EngineConfig::default())
@@ -121,6 +121,6 @@ mod tests {
         assert!(json.contains("ASSET_01"));
         assert!(json.contains("PLATFORM_01"));
         assert!(json.contains("LOT_001"));
-        assert_eq!(redacted.open_parcels[0].cost_base_base, dec!(503));
+        assert_eq!(redacted.open_parcels[0].cost_base_base, Decimal::from(503));
     }
 }
