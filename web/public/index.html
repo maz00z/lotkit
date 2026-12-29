@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>lotkit — Private Share &amp; ETF Tax-Parcel Calculator</title>
+  <meta name="description" content="Calculate Australian ETF AMIT cost-base adjustments, CGT Event E10, corporate actions, and tax-optimal parcel sales 100% locally in your browser. Zero uploads, zero accounts.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">lotkit</span>
+      </div>
+      <div class="topbar-meta">
+        <span class="status-pill" id="engine-status">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span id="status-label">Loading engine</span>
+        </span>
+        <a href="https://github.com/maz00z/lotkit" class="nav-link" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/maz00z/lotkit/releases" class="nav-link" target="_blank" rel="noopener">CLI</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title">Tax-smart share &amp; ETF parcel calculator</h1>
+      <p class="hero-sub">Runs 100% inside your browser. Your files never leave your device — no account, no subscription, no AI required.</p>
+      <div class="hero-actions">
+        <button type="button" class="btn btn-primary" id="btn-sample-au" disabled>Try AU ETF sample (AMIT + E10)</button>
+        <button type="button" class="btn btn-secondary" id="btn-sample-usd" disabled>Try USD multi-lot sample</button>
+        <label class="btn btn-secondary file-btn" for="file-events">
+          Drop or choose broker CSV
+          <input type="file" id="file-events" accept=".csv,.jsonl,.ndjson,.txt" class="sr-only">
+        </label>
+      </div>
+    </section>
+
+    <section class="drop-strip" id="drop-zone" aria-label="Import brokerage files">
+      <div class="drop-main">
+        <span class="drop-prompt" id="active-source">No portfolio loaded yet — drop a Stake CSV, canonical CSV, or JSONL file here.</span>
+        <div class="optional-files">
+          <label class="inline-file" for="file-amma">
+            <span id="amma-label">+ AMMA CSV</span>
+            <input type="file" id="file-amma" accept=".csv,.txt" class="sr-only">
+          </label>
+          <label class="inline-file" for="file-fx">
+            <span id="fx-label">+ FX JSON</span>
+            <input type="file" id="file-fx" accept=".json,.txt" class="sr-only">
+          </label>
+          <button type="button" class="inline-reset" id="btn-clear" hidden>Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="error-banner" id="error-banner" role="alert" hidden>
+      <span class="error-dot" aria-hidden="true"></span>
+      <span id="error-text"></span>
+    </div>
+
+    <section class="workspace" id="workspace" hidden>
+      <div class="summary-bar">
+        <p class="inline-metrics" id="summary-line"></p>
+        <div class="summary-actions">
+          <label class="toggle-label">
+            <input type="checkbox" id="toggle-redact">
+            <span>Hide tickers</span>
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-ai">Copy safe summary for AI</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Portfolio views">
+        <button type="button" role="tab" id="tab-whatif" aria-selected="true" aria-controls="panel-whatif" class="tab">What-If Sell</button>
+        <button type="button" role="tab" id="tab-parcels" aria-selected="false" aria-controls="panel-parcels" class="tab">Open Parcels</button>
+        <button type="button" role="tab" id="tab-tax" aria-selected="false" aria-controls="panel-tax" class="tab">FY Tax Report</button>
+      </div>
+
+      <section id="panel-whatif" role="tabpanel" aria-labelledby="tab-whatif" class="panel">
+        <form id="whatif-form" class="controls-row">
+          <label class="field">
+            <span>Holding</span>
+            <select id="wi-symbol"></select>
+          </label>
+          <label class="field">
+            <span>Sale date</span>
+            <input type="date" id="wi-date" required>
+          </label>
+          <label class="field">
+            <span>Price (<span id="wi-ccy">AUD</span>)</span>
+            <input type="number" id="wi-price" step="0.01" min="0" required>
+          </label>
+          <label class="field">
+            <span>Units</span>
+            <input type="number" id="wi-units" step="0.0001" min="0" placeholder="e.g. 50">
+          </label>
+          <label class="field">
+            <span>Or raise cash</span>
+            <input type="number" id="wi-raise" step="0.01" min="0" placeholder="optional">
+          </label>
+          <label class="field">
+            <span>Fee</span>
+            <input type="number" id="wi-fee" step="0.01" min="0" value="3.00">
+          </label>
+          <label class="field">
+            <span>Tax rate</span>
+            <input type="number" id="wi-rate" step="0.01" min="0" max="0.60" value="0.37">
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm align-end">Compare</button>
+        </form>
+
+        <div class="callout-line" id="wi-headline" hidden></div>
+
+        <div tabindex="0" role="region" aria-labelledby="wi-table-caption" class="table-wrapper" id="wi-table-region" hidden>
+          <table class="data-table" id="wi-table">
+            <caption id="wi-table-caption" class="sr-only">Comparison of parcel selection methods</caption>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th class="num">Units</th>
+                <th class="num">Cost Base</th>
+                <th class="num">Gross Gain</th>
+                <th class="num">Taxable Gain</th>
+                <th class="num">Est. Tax</th>
+                <th class="num">After-Tax Cash</th>
+              </tr>
+            </thead>
+            <tbody id="wi-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="picks-block" id="wi-picks" hidden>
+          <h2 class="section-label">Recommended lots to nominate (<span id="wi-best-name"></span>)</h2>
+          <div tabindex="0" role="region" aria-labelledby="picks-caption" class="table-wrapper">
+            <table class="data-table" id="picks-table">
+              <caption id="picks-caption" class="sr-only">Specific parcels to nominate</caption>
+              <thead>
+                <tr>
+                  <th>Parcel ID</th>
+                  <th>Acquired</th>
+                  <th class="num">Units</th>
+                  <th class="num">Cost Base</th>
+                  <th class="num">Gross Gain</th>
+                  <th>12m Discount</th>
+                  <th class="num">Taxable</th>
+                </tr>
+              </thead>
+              <tbody id="picks-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-parcels" role="tabpanel" aria-labelledby="tab-parcels" class="panel" hidden>
+        <div tabindex="0" role="region" aria-labelledby="parcels-caption" class="table-wrapper">
+          <table class="data-table" id="parcels-table">
+            <caption id="parcels-caption" class="sr-only">Open investment parcels and adjusted cost bases</caption>
+            <thead>
+              <tr>
+                <th>Holding</th>
+                <th>Parcel ID</th>
+                <th>Platform</th>
+                <th>Acquired</th>
+                <th class="num">Units</th>
+                <th class="num">Cost Base</th>
+                <th class="num">Per Unit</th>
+                <th class="num">AMIT Adj.</th>
+                <th class="num">RoC Adj.</th>
+              </tr>
+            </thead>
+            <tbody id="parcels-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-tax" role="tabpanel" aria-labelledby="tab-tax" class="panel" hidden>
+        <div class="controls-row controls-compact">
+          <label class="field">
+            <span>Prior-year carry-forward loss (<span id="tax-ccy">AUD</span>)</span>
+            <input type="number" id="tax-cfl" step="0.01" min="0" value="0">
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm align-end" id="btn-recalc-tax">Recalculate</button>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="fy-caption" class="table-wrapper">
+          <table class="data-table" id="fy-table">
+            <caption id="fy-caption" class="sr-only">Financial year capital gains summary</caption>
+            <thead>
+              <tr>
+                <th>Financial Year</th>
+                <th class="num">Discountable</th>
+                <th class="num">Non-Disc.</th>
+                <th class="num">Losses</th>
+                <th class="num">E10 AMIT</th>
+                <th class="num">50% Discount</th>
+                <th class="num">Net Gain</th>
+                <th class="num">Loss Out</th>
+              </tr>
+            </thead>
+            <tbody id="fy-tbody"></tbody>
+          </table>
+        </div>
+
+        <h2 class="section-label">Realised events &amp; CGT Event E10 audit trail</h2>
+        <div tabindex="0" role="region" aria-labelledby="events-caption" class="table-wrapper">
+          <table class="data-table" id="events-table">
+            <caption id="events-caption" class="sr-only">Realised capital gain events</caption>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>FY</th>
+                <th>Holding</th>
+                <th>Type</th>
+                <th class="num">Units</th>
+                <th class="num">Proceeds</th>
+                <th class="num">Cost Base</th>
+                <th class="num">Gain / Loss</th>
+                <th>&gt;12m</th>
+              </tr>
+            </thead>
+            <tbody id="events-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section class="empty-guide" id="empty-guide">
+      <div class="guide-grid">
+        <div class="guide-item">
+          <span class="guide-title">AMIT &amp; CGT Event E10</span>
+          <p>Pro-rates annual AMMA cost-base decreases across held parcels and flags immediate E10 gains whenever cost base hits zero.</p>
+        </div>
+        <div class="guide-item">
+          <span class="guide-title">Specific parcel selection</span>
+          <p>Stake, CommSec, and Pearler don't let you pick lots in the sell UI. Compare FIFO, LIFO, HIFO, and tax-minimizing lots before trading.</p>
+        </div>
+        <div class="guide-item">
+          <span class="guide-title">Private &amp; zero lock-in</span>
+          <p>Powered by open-source Rust compiled to WebAssembly. Optional redacted copy lets you ask Claude, ChatGPT, or Gemini without exposing tickers.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Apache-2.0 open source · Informational record-keeping software, not licensed tax or financial advice. <a href="https://mazen.au" target="_blank" rel="noopener">mazen.au</a></p>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

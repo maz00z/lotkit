@@ -1,4 +1,5 @@
 /target
+/web/public/pkg
 *.swp
 .DS_Store
 .env

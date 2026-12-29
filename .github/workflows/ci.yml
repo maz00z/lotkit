@@ -18,6 +18,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Format check
         run: cargo fmt --all -- --check
@@ -25,6 +26,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit & proptest invariants
         run: cargo test --workspace
+      - name: Build WASM target (lotkit-wasm)
+        run: cargo build --release --target wasm32-unknown-unknown -p lotkit-wasm
       - name: Smoke-test golden examples
         run: |
           cargo run -- verify --events examples/au_etf_amit_5yr.jsonl
