@@ -1,0 +1,27 @@
+name: Bug Report / Broker Format Edge Case
+description: Report a calculation discrepancy, parsing failure, or broker/AMMA CSV format edge case.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Please redact all personal account numbers, TFNs, and real balances before submitting.
+  - type: input
+    id: version
+    attributes:
+      label: lotkit version & OS
+      placeholder: "v0.1.0 / macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal synthetic reproduction (command + anonymized fixture)
+      placeholder: "lotkit tax-report --events fixture.jsonl"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual output
+    validations:
+      required: true

@@ -1,95 +1,98 @@
 # lotkit
 
-**100% offline, zero-lock-in, deterministic open-source cost-base, AMIT/RoC, corporate-action, and tax-optimal parcel engine (single-binary Rust CLI + optional stdio MCP server).**
+**Offline, zero-lock-in cost-base, AMIT/RoC, and tax-optimal parcel engine in Rust (CLI + optional stdio MCP).**
 
-> **Privacy-first & no AI required:** `lotkit` runs completely locally with zero network calls and zero telemetry. Want to pair it with a local LLM (Ollama / MLX) or cloud AI agent? Use the built-in `lotkit mcp` server—and pass `--redact` (or `"redact": true` in MCP) to deterministically alias tickers, brokers, and parcel IDs (`ASSET_01`, `PLATFORM_01`, `LOT_001`) before any output leaves your machine.
+[![CI](https://github.com/maz00z/lotkit/actions/workflows/ci.yml/badge.svg)](https://github.com/maz00z/lotkit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/maz00z/lotkit?label=release)](https://github.com/maz00z/lotkit/releases/latest)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## Why `lotkit`?
+`lotkit` replays an append-only investment event log in exact base-10 arithmetic (`rust_decimal::Decimal`) to compute adjusted cost bases, ATO **CGT Event E10** zero-floor triggers, Canadian/global Return of Capital, DRP micro-parcels, splits/demergers/mergers, and tax-minimizing `what-if` sell plans—**100% locally with zero network calls, zero telemetry, and no AI required**.
 
-Multi-year investment tax lots break spreadsheets, naive FIFO scripts, and LLM chat math. Even small errors—forgetting an annual AMMA cost-base decrease, resetting a 12-month CGT discount clock during a scrip-for-scrip merger, or offsetting capital losses against discounted gains first—silently corrupt tax returns by thousands of dollars.
-
-`lotkit` replays an immutable event log in exact base-10 arithmetic (`rust_decimal::Decimal`) to produce reproducible parcel states, financial-year CGT reports, tax-minimizing `what-if` sell plans, and Beancount/hledger exports—usable directly from the terminal or by AI agents over stdio MCP.
-
-## The 6 Stateful Mutations `lotkit` Handles Deterministically
-
-1. **AMIT Cost-Base Adjustments & CGT Event E10** — Applies signed annual AMMA per-unit cost-base increases and decreases across every parcel held on the adjustment date. When cumulative decreases push a parcel's cost base below `$0`, `lotkit` clamps cost base to `$0` and emits an immediate **CGT Event E10** capital gain for the excess.
-2. **Return of Capital (RoC)** — Reduces held parcel cost bases for non-Australian trusts (e.g., Canadian REITs/ETFs) and realizes a capital gain whenever cumulative RoC exceeds remaining adjusted cost base.
-3. **DRP Micro-Parcels & Residual Cash** — Tracks every dividend reinvestment as its own dated parcel with an independent 12-month CGT discount clock while accumulating uninvested residual cash per symbol.
-4. **Stock Splits & Consolidations** — Scales held parcel quantities by exact rational ratios (`numerator / denominator`) while preserving total cost base and original acquisition dates.
-5. **Delisted Scrip-for-Scrip Mergers** — Migrates parcels from `old_symbol` to `new_symbol` at `ratio_new_per_old`, preserving original acquisition dates and cost bases under `tax_rollover: true` while realizing any taxable `cash_boot_per_old_base`.
-6. **Corporate Demergers** — Splits parent parcel cost bases across parent and child entities using weights that strictly sum to `1`, inheriting original acquisition dates on spawned child parcels.
-
-On top of those mutations, `lotkit` enforces **ATO capital-loss ordering** (applying current-year and carry-forward losses against non-discountable `<12mo` gains before 50%-discounted `>12mo` gains) and compares **`FIFO`**, **`LIFO`**, **`HIFO`**, and **`MIN_CGT`** in `what-if` simulations.
-
-## Quickstart
-
-### Install / Build
-
-Download a prebuilt single binary for **Linux, macOS (Apple Silicon), or Windows** from [GitHub Releases](https://github.com/maz00z/lotkit/releases), or build from source:
+### Instant Proof (Reproducible on `examples/stake_usd_min_cgt.jsonl`)
 
 ```bash
-cargo build --release
-```
-
-### Privacy-Safe Redacted Output (`--redact`)
-
-```bash
-lotkit status --events examples/au_etf_amit_5yr.jsonl --redact
-lotkit what-if --events examples/stake_usd_min_cgt.jsonl --fx examples/fx_aud.json \
-  --symbol NVDA --date 2026-04-15 --price 260 --units 50 --fee 10 --marginal-rate 0.37 --redact
-```
-
-### 1. Five-Year AU ETF Ledger (DRP + AMIT + E10 + Partial Sell)
-
-```bash
-# Verify deterministic replay and source BLAKE3 digest
-cargo run -- verify --events examples/au_etf_amit_5yr.jsonl
-
-# Inspect open parcels and adjusted cost bases
-cargo run -- status --events examples/au_etf_amit_5yr.jsonl
-
-# Generate FY CGT reports (including E10 gains in FY2023-24 & FY2024-25)
-cargo run -- tax-report --events examples/au_etf_amit_5yr.jsonl
-cargo run -- tax-report --events examples/au_etf_amit_5yr.jsonl --fy FY2024-25 --json
-```
-
-### 2. Multi-Lot USD Equities: `MIN_CGT` vs `FIFO` What-If Sell
-
-```bash
-cargo run -- what-if \
+lotkit what-if \
   --events examples/stake_usd_min_cgt.jsonl \
   --fx examples/fx_aud.json \
-  --symbol NVDA \
-  --date 2026-04-15 \
-  --price 260.00 \
-  --units 50 \
-  --fee 10.00 \
-  --marginal-rate 0.37
+  --symbol NVDA --date 2026-04-15 --price 260 --units 50 --fee 10 --marginal-rate 0.37
 ```
 
-### 3. Canadian RoC, 1:4 Split, Delisted Merger (`HSE.TO -> CVE.TO`) & 70/30 Demerger
+| Method | Units Sold | Net Proceeds | Cost Base | Gross Gain | Taxable Gain | Est. Tax | After-Tax Proceeds |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `FIFO` | 50 | 12,990.00 | 6,293.49 | 6,696.51 | 3,348.26 | 1,238.85 | 11,751.15 |
+| `LIFO` | 50 | 12,990.00 | 10,902.40 | 2,087.60 | 1,986.89 | 735.15 | 12,254.85 |
+| `HIFO` | 50 | 12,990.00 | 11,198.59 | 1,791.41 | 1,287.86 | 476.51 | 12,513.49 |
+| **`MIN_CGT`** | **50** | **12,990.00** | **11,154.03** | **1,835.97** | **1,231.71** | **455.73** | **12,534.27** |
+
+> **`MIN_CGT` saves `A$783.12` in estimated tax vs. `FIFO`** (nominating 30 long-term discounted units from `2025-01-10` + 20 short-term high-cost units from `2025-07-15`).
+
+---
+
+## 60-Second Quickstart (No Rust Toolchain Needed)
+
+Download a prebuilt single binary for **Linux (`x86_64`)**, **macOS (`arm64`)**, or **Windows (`x86_64`)** from [GitHub Releases](https://github.com/maz00z/lotkit/releases/latest) (verified against `SHA256SUMS.txt`), or build from source with `cargo build --release`.
 
 ```bash
-cargo run -- verify --events examples/ca_roc_and_merger.jsonl
-cargo run -- status --events examples/ca_roc_and_merger.jsonl
-cargo run -- tax-report --events examples/ca_roc_and_merger.jsonl
+# 1. Verify a 5-year AU ETF ledger (DRP + AMIT cost-base decreases + CGT Event E10)
+lotkit verify --events examples/au_etf_amit_5yr.jsonl
+
+# 2. Inspect open parcels and adjusted cost bases (add --redact to anonymize tickers/brokers)
+lotkit status --events examples/au_etf_amit_5yr.jsonl
+
+# 3. Generate FY CGT report (ATO loss ordering + 50% discount + E10 zero-floor gains)
+lotkit tax-report --events examples/au_etf_amit_5yr.jsonl --fy FY2024-25
 ```
 
-### 4. Merging Annual AMMA CSVs & Exporting Plain-Text Ledgers
+---
+
+## Why `lotkit` vs. Spreadsheets or Paid Trackers?
+
+| Capability | DIY Spreadsheet | Paid Tracker (`$300–$450/yr`) | `lotkit` (`$0`, Apache-2.0) |
+| :--- | :---: | :---: | :---: |
+| Cross-broker + registry AMMA/AMIT cost-base tracking | Fragile | Yes | **Yes** (exact `s104-107A` + `E10` zero-floor) |
+| Tax-optimal parcel selection (`MIN_CGT` vs `FIFO`/`LIFO`/`HIFO`) | Manual | Paid tier | **Yes** (`what-if --units` or `--raise`) |
+| 30–40 year zero lock-in (plain-text JSONL/CSV + Beancount/hledger) | Local | Platform lock-in | **Yes** (100% offline, plain-text in & out) |
+| Exact decimal math + property-tested invariants | Float drift | Closed source | **Yes** (`rust_decimal` + `proptest`) |
+| Optional AI agent integration with privacy redaction (`--redact`) | No | No | **Yes** (`lotkit mcp` + `"redact": true`) |
+
+---
+
+## Stateful Mutations Handled Deterministically
+
+1. **AMIT Cost-Base Adjustments & CGT Event E10** — Applies signed annual AMMA per-unit adjustments across every held parcel; when cumulative decreases hit `$0`, clamps cost base to `$0` and emits an immediate **CGT Event E10** capital gain.
+2. **Return of Capital (RoC)** — Reduces held parcel book value/cost base (e.g., Canadian/US REITs & trusts) and realizes excess gains when cost base floors at zero.
+3. **DRP Micro-Parcels & Residual Cash** — Tracks every dividend reinvestment with its own 12-month CGT discount clock while accumulating uninvested residual cents.
+4. **Splits, Consolidations, Delisted Mergers & Demergers** — Scales quantities by exact rational ratios, migrates acquired/delisted tickers (`HSE.TO → CVE.TO`) under scrip-for-scrip rollover, and splits demerger cost bases (`weights == 1`) while conserving total cost base and original acquisition dates.
+5. **ATO Loss-Before-Discount Ordering** — Offsets current-year and carried-forward capital losses against non-discountable `<12mo` gains *before* 50%-discounted `>12mo` gains.
+
+---
+
+<details>
+<summary><strong>More CLI Examples (AMMA CSV merge, Canadian RoC/Demerger, Redaction & Plain-Text Exports)</strong></summary>
 
 ```bash
-# Merge an annual AMMA adjustment CSV onto any broker/JSONL/CSV event source
-cargo run -- status --events trades.csv --amma amma_2025.csv --method min-cgt
+# Privacy-safe redacted output (replaces tickers/brokers/lot IDs with ASSET_01, PLATFORM_01, LOT_001)
+lotkit status --events examples/au_etf_amit_5yr.jsonl --redact
 
-# Export to Beancount, hledger, or JSON
-cargo run -- export --events examples/au_etf_amit_5yr.jsonl --to beancount
-cargo run -- export --events examples/au_etf_amit_5yr.jsonl --to hledger
-cargo run -- export --events examples/au_etf_amit_5yr.jsonl --to json
+# Merge an annual AMMA cost-base adjustment CSV onto any broker/CSV/JSONL trade log
+lotkit status --events trades.csv --amma amma_2025.csv --method min-cgt
+
+# Canadian RoC + 4:1 split + delisted merger (HSE.TO -> CVE.TO) + 70/30 demerger
+lotkit verify --events examples/ca_roc_and_merger.jsonl
+lotkit tax-report --events examples/ca_roc_and_merger.jsonl
+
+# Export non-destructively to Beancount, hledger, or JSON
+lotkit export --events examples/au_etf_amit_5yr.jsonl --to beancount
+lotkit export --events examples/au_etf_amit_5yr.jsonl --to hledger
+lotkit export --events examples/au_etf_amit_5yr.jsonl --to json
 ```
 
-## MCP Server (Antigravity, Claude Desktop, Cursor, Codex)
+</details>
 
-`lotkit mcp` runs a dependency-free, line-delimited JSON-RPC 2.0 stdio MCP server (`protocolVersion: "2024-11-05"`):
+<details>
+<summary><strong>Optional Read-Only MCP Server & Agent Skill (Local or Redacted Cloud AI)</strong></summary>
+
+`lotkit mcp` speaks line-delimited JSON-RPC 2.0 over stdio (`protocolVersion: "2024-11-05"`) with zero network access:
 
 ```json
 {
@@ -102,24 +105,20 @@ cargo run -- export --events examples/au_etf_amit_5yr.jsonl --to json
 }
 ```
 
-Exposed tools:
-- `lotkit_status` — open parcels, cost bases, and portfolio summary.
-- `lotkit_tax_report` — financial-year CGT breakdown, E10 gains, and carry-forward losses.
-- `lotkit_what_if_sell` — side-by-side `FIFO`, `LIFO`, `HIFO`, and `MIN_CGT` parcel picks and tax savings.
-- `lotkit_verify` — deterministic replay check + BLAKE3 digest of source files.
+Tools exposed: `lotkit_status`, `lotkit_tax_report`, `lotkit_what_if_sell`, `lotkit_verify` (pass `"redact": true` on any tool call to anonymize tickers, platforms, and parcel IDs before output reaches a cloud model). Bundled agent skill: [`skills/lotkit/SKILL.md`](skills/lotkit/SKILL.md).
 
-An agent skill is bundled at [`skills/lotkit/SKILL.md`](skills/lotkit/SKILL.md).
+</details>
 
-## Verification & Engineering Guarantees
+## Verification & Trust Posture
 
-- **Exact Base-10 Arithmetic:** All quantities, prices, fees, FX rates, cost bases, and tax figures use `rust_decimal::Decimal` — never `f64`.
-- **Panic-Free Production Builds:** Every crate enforces `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]` and builds cleanly under `cargo clippy --workspace --all-targets -- -D warnings`.
-- **Property-Based Invariants:** `lotkit-core` verifies unit conservation, non-negative cost-base floors, split/demerger cost-base conservation, and replay determinism via `proptest`.
-- **Cryptographic Source Anchoring:** `lotkit verify` hashes every input file with `BLAKE3` so reports and agent outputs tie back to exact ledger bytes.
-- **100% Local & Offline:** Zero network calls, zero telemetry, zero external runtime dependencies.
+- **Exact Base-10 Arithmetic:** `rust_decimal::Decimal` across all quantities, prices, FX rates, fees, and tax schedules—never `f64`.
+- **Panic-Free Production Builds:** `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]` + `cargo clippy --workspace --all-targets -- -D warnings`.
+- **Property-Based Invariants:** See [`crates/lotkit-core/tests/invariants.rs`](crates/lotkit-core/tests/invariants.rs) (cost-base conservation across splits/demergers, AMIT `E10` zero-floor conservation, ATO 12-month leap-day boundaries, and `MIN_CGT` optimality).
+- **Cryptographic Source Anchoring:** `lotkit verify` emits `BLAKE3` digests of all input files.
+- **100% Local & Offline:** Zero network calls, zero telemetry, Apache-2.0 licensed.
 
-> **Disclaimer:** `lotkit` is deterministic tax-accounting software provided for calculation and record-keeping purposes only; it is not licensed financial or tax advice.
+> **Disclaimer:** `lotkit` is deterministic tax-accounting software for calculation and record-keeping only; it is not licensed financial or tax advice.
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+[Apache License, Version 2.0](LICENSE) · See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
