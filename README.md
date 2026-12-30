@@ -8,6 +8,8 @@
 
 `lotkit` replays an append-only investment event log in exact base-10 arithmetic (`rust_decimal::Decimal`) to compute adjusted cost bases, ATO **CGT Event E10** zero-floor triggers, Canadian/global Return of Capital, DRP micro-parcels, splits/demergers/mergers, and tax-minimizing `what-if` sell plans—**100% locally with zero network calls, zero telemetry, and no AI required**.
 
+> **Live Browser Calculator (100% Client-Side WASM):** Try it instantly at **[lotkit.mazen.au](https://lotkit.mazen.au)** — no install, zero server uploads (your CSV/JSONL/AMMA files never leave your browser).
+
 ### Instant Proof (Reproducible on `examples/stake_usd_min_cgt.jsonl`)
 
 ```bash

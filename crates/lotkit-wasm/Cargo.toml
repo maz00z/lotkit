@@ -1,0 +1,18 @@
+[package]
+name = "lotkit-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Client-side WebAssembly bindings for lotkit"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono.workspace = true
+lotkit-adapters = { path = "../lotkit-adapters" }
+lotkit-core = { path = "../lotkit-core" }
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.131"

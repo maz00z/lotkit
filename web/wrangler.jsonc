@@ -1,0 +1,19 @@
+{
+  "name": "lotkit-web",
+  "compatibility_date": "2026-12-29",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./public"
+  },
+  "routes": [
+    {
+      "pattern": "lotkit.mazen.au",
+      "custom_domain": true
+    }
+  ]
+}

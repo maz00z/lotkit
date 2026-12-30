@@ -4,6 +4,7 @@ members = [
     "crates/lotkit-core",
     "crates/lotkit-adapters",
     "crates/lotkit-cli",
+    "crates/lotkit-wasm",
 ]
 
 [workspace.package]

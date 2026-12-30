@@ -1,0 +1,45 @@
+name: Deploy GitHub Pages (lotkit.mazen.au)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli 0.2.131
+        run: |
+          curl -sSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz --strip-components=1 -C /usr/local/bin wasm-bindgen-0.2.131-x86_64-unknown-linux-musl/wasm-bindgen
+          wasm-bindgen --version
+      - name: Build lotkit-wasm
+        run: |
+          cargo build --release --target wasm32-unknown-unknown -p lotkit-wasm
+          rm -rf web/public/pkg
+          wasm-bindgen --target web --out-dir web/public/pkg target/wasm32-unknown-unknown/release/lotkit_wasm.wasm
+          echo "lotkit.mazen.au" > web/public/CNAME
+      - name: Publish web/public to gh-pages
+        run: |
+          cd web/public
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(pages): deploy lotkit.mazen.au (${{ github.sha }})"
+          git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages:gh-pages
